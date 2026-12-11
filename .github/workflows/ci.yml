@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Deny-all default at workflow scope; individual jobs opt into minimal permissions.
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    name: Build, Lint & Test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        # Phase 1 baseline: tag reference intentionally kept here;
+        # we will audit and SHA-pin all actions in Phase 2.
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.93.1 --profile minimal --component rustfmt,clippy
+          rustup default 1.93.1
+          rustc --version
+          cargo --version
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Run test suite
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --locked --release
+
+      - name: Smoke-test compiled binary
+        run: ./target/release/fuzzy-doodle manifest Cargo.toml
+
+      - name: Upload CI build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzzy-doodle-ci-linux-x86_64
+          path: target/release/fuzzy-doodle
+          retention-days: 5
+          if-no-files-found: error
